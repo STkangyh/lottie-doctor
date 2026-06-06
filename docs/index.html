@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>lottie-doctor 🩺 — repair broken Lottie files</title>
+    <meta
+      name="description"
+      content="Diagnose and repair broken Lottie files: fix double-encoded (mojibake) and decomposed (NFD) text, plus size bloat. Runs 100% in your browser."
+    />
+    <style>
+      :root {
+        --bg: #0d1117;
+        --panel: #161b22;
+        --border: #30363d;
+        --text: #e6edf3;
+        --dim: #8b949e;
+        --red: #f85149;
+        --green: #3fb950;
+        --yellow: #d29922;
+        --accent: #58a6ff;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
+          sans-serif;
+        background: var(--bg);
+        color: var(--text);
+      }
+      .wrap { max-width: 860px; margin: 0 auto; padding: 48px 20px 80px; }
+      h1 { font-size: 2.2rem; margin: 0 0 6px; }
+      .tag { color: var(--dim); font-size: 1.05rem; margin: 0 0 4px; }
+      .links { margin: 14px 0 32px; }
+      .links a { color: var(--accent); text-decoration: none; margin-right: 16px; }
+      .links a:hover { text-decoration: underline; }
+      #drop {
+        border: 2px dashed var(--border);
+        border-radius: 12px;
+        padding: 44px 20px;
+        text-align: center;
+        cursor: pointer;
+        transition: border-color 0.15s, background 0.15s;
+        background: var(--panel);
+      }
+      #drop.over { border-color: var(--accent); background: #1b2230; }
+      #drop p { margin: 6px 0; color: var(--dim); }
+      .btn {
+        display: inline-block;
+        background: var(--accent);
+        color: #0d1117;
+        font-weight: 600;
+        border: 0;
+        border-radius: 8px;
+        padding: 9px 16px;
+        cursor: pointer;
+        font-size: 0.95rem;
+      }
+      .btn.ghost { background: transparent; color: var(--accent); border: 1px solid var(--border); }
+      .results { margin-top: 32px; display: none; }
+      .stats { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 24px; }
+      .stat {
+        flex: 1 1 130px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 14px 16px;
+      }
+      .stat .n { font-size: 1.5rem; font-weight: 700; }
+      .stat .l { color: var(--dim); font-size: 0.85rem; }
+      .ok { color: var(--green); }
+      .bad { color: var(--red); }
+      .warn { color: var(--yellow); }
+      table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+      th, td {
+        text-align: left;
+        padding: 8px 10px;
+        border-bottom: 1px solid var(--border);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.9rem;
+        vertical-align: top;
+        word-break: break-all;
+      }
+      th { color: var(--dim); font-family: inherit; }
+      td.before { color: var(--red); }
+      td.after { color: var(--green); }
+      h2 { font-size: 1.1rem; margin: 28px 0 6px; }
+      .download { margin-top: 22px; }
+      footer { margin-top: 56px; color: var(--dim); font-size: 0.85rem; }
+      code { background: var(--panel); padding: 2px 6px; border-radius: 5px; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>lottie-doctor 🩺</h1>
+      <p class="tag">Diagnose &amp; repair broken Lottie files — not just shrink them.</p>
+      <p class="tag" style="font-size: 0.95rem">
+        Fixes <strong>mojibake</strong> (double-encoded text) and
+        <strong>NFD</strong> (decomposed) corruption that every other optimizer
+        ignores. 100% in your browser — nothing is uploaded.
+      </p>
+      <div class="links">
+        <a href="https://github.com/STkangyh/lottie-doctor">GitHub ★</a>
+        <a href="https://www.npmjs.com/package/lottie-doctor">npm</a>
+      </div>
+
+      <div id="drop">
+        <p style="color: var(--text); font-size: 1.05rem">
+          Drop a <code>.json</code> Lottie file here
+        </p>
+        <p>or</p>
+        <p>
+          <button class="btn" id="pick">Choose file</button>
+          <button class="btn ghost" id="sample">Try a broken sample</button>
+        </p>
+        <input type="file" id="file" accept=".json,application/json" hidden />
+      </div>
+
+      <div class="results" id="results">
+        <div class="stats" id="stats"></div>
+        <div id="fixes"></div>
+        <div class="download" id="download"></div>
+      </div>
+
+      <footer>
+        Built because Lottie kept mangling Korean layer names in a real app.
+        MIT licensed.
+      </footer>
+    </div>
+
+    <script type="module">
+      import { analyze, fix } from "./lib/index.js";
+
+      const $ = (id) => document.getElementById(id);
+      const drop = $("drop");
+      const results = $("results");
+
+      function fmtBytes(n) {
+        if (n >= 1048576) return (n / 1048576).toFixed(1) + " MB";
+        if (n >= 1024) return (n / 1024).toFixed(1) + " KB";
+        return n + " B";
+      }
+
+      function stat(n, label, cls = "") {
+        return `<div class="stat"><div class="n ${cls}">${n}</div><div class="l">${label}</div></div>`;
+      }
+
+      function render(name, text) {
+        let report, fixed;
+        try {
+          report = analyze(text);
+          fixed = fix(text);
+        } catch (e) {
+          alert("Could not parse that file as JSON Lottie:\n" + e.message);
+          return;
+        }
+        const r = report;
+        const fr = fixed.report;
+        const delta = fr.sizeBefore - fr.sizeAfter;
+        const pct = fr.sizeBefore ? ((delta / fr.sizeBefore) * 100).toFixed(1) : "0.0";
+
+        $("stats").innerHTML =
+          stat(fmtBytes(r.sizeBytes), name, "") +
+          stat(r.encoding.mojibake, "mojibake strings", r.encoding.mojibake ? "bad" : "ok") +
+          stat(r.encoding.nonNfc, "decomposed (NFD)", r.encoding.nonNfc ? "bad" : "ok") +
+          stat(r.embeddedImages.count, "embedded images", r.embeddedImages.count ? "warn" : "ok") +
+          stat(r.precision.overLimit, "over-precise numbers", r.precision.overLimit ? "warn" : "ok");
+
+        const samples = fr.encoding.samples;
+        if (samples.length) {
+          $("fixes").innerHTML =
+            `<h2>Repaired text (${fr.encoding.fixed} string${fr.encoding.fixed === 1 ? "" : "s"})</h2>` +
+            `<table><thead><tr><th>before (corrupted)</th><th>after (repaired)</th></tr></thead><tbody>` +
+            samples
+              .map(
+                (s) =>
+                  `<tr><td class="before">${esc(s.before)}</td><td class="after">${esc(s.after)}</td></tr>`,
+              )
+              .join("") +
+            `</tbody></table>`;
+        } else {
+          $("fixes").innerHTML = `<h2 class="ok">✔ No text corruption found</h2>`;
+        }
+
+        const blob = new Blob([JSON.stringify(fixed.data)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        $("download").innerHTML =
+          `<a class="btn" download="${esc(name.replace(/\.json$/i, ""))}.fixed.json" href="${url}">` +
+          `Download fixed file (${fmtBytes(fr.sizeBefore)} → ${fmtBytes(fr.sizeAfter)}, -${pct}%)</a>`;
+
+        results.style.display = "block";
+      }
+
+      function esc(s) {
+        return s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+      }
+
+      function readFile(f) {
+        const reader = new FileReader();
+        reader.onload = () => render(f.name, reader.result);
+        reader.readAsText(f);
+      }
+
+      // --- wiring ---
+      $("pick").onclick = (e) => { e.stopPropagation(); $("file").click(); };
+      $("file").onchange = (e) => e.target.files[0] && readFile(e.target.files[0]);
+      drop.onclick = () => $("file").click();
+      drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+      drop.ondragleave = () => drop.classList.remove("over");
+      drop.ondrop = (e) => {
+        e.preventDefault();
+        drop.classList.remove("over");
+        if (e.dataTransfer.files[0]) readFile(e.dataTransfer.files[0]);
+      };
+
+      // Built-in broken sample: real Korean, double-encoded the way After
+      // Effects on macOS mangles it (UTF-8 bytes reinterpreted as Latin-1).
+      function mojibake(str) {
+        const bytes = new TextEncoder().encode(str);
+        let out = "";
+        for (const b of bytes) out += String.fromCharCode(b);
+        return out;
+      }
+      $("sample").onclick = (e) => {
+        e.stopPropagation();
+        const sample = {
+          v: "5.9.0", fr: 30, ip: 0, op: 60, w: 200, h: 200,
+          nm: mojibake("온보딩 화면"),
+          assets: [{ id: "image_0", e: 1, p: "data:image/png;base64,AAAA", w: 10, h: 10 }],
+          layers: [
+            { ty: 4, nm: mojibake("손"), ks: { p: { a: 0, k: [12.3456789, 0.987654321] } } },
+            { ty: 4, nm: mojibake("팔"), ks: { p: { a: 0, k: [50.111111, 49.999999] } } },
+          ],
+        };
+        render("broken-sample.json", JSON.stringify(sample));
+      };
+    </script>
+  </body>
+</html>

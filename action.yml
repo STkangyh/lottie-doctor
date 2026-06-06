@@ -1,0 +1,34 @@
+name: "lottie-doctor"
+description: "Fail CI when Lottie files have corrupted text (mojibake / NFD) or are oversized."
+branding:
+  icon: "activity"
+  color: "red"
+inputs:
+  path:
+    description: "Glob(s) of Lottie JSON files to check."
+    required: false
+    default: "**/*.json"
+  max-size:
+    description: "Fail if any file exceeds this size, in KB."
+    required: false
+  version:
+    description: "lottie-doctor version to run."
+    required: false
+    default: "latest"
+runs:
+  using: "composite"
+  steps:
+    - name: Run lottie-doctor check
+      shell: bash
+      run: |
+        shopt -s globstar nullglob
+        files=( ${{ inputs.path }} )
+        if [ ${#files[@]} -eq 0 ]; then
+          echo "lottie-doctor: no files matched '${{ inputs.path }}'"
+          exit 0
+        fi
+        args=()
+        if [ -n "${{ inputs.max-size }}" ]; then
+          args+=(--max-size "${{ inputs.max-size }}")
+        fi
+        npx --yes "lottie-doctor@${{ inputs.version }}" check "${files[@]}" "${args[@]}"

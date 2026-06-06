@@ -1,0 +1,56 @@
+{
+  "name": "lottie-doctor",
+  "version": "0.1.0",
+  "description": "Diagnose and repair broken Lottie files. Fixes garbled CJK/Unicode text (NFD→NFC) that other optimizers ignore, plus size optimization. CLI + library + GitHub Action.",
+  "type": "module",
+  "bin": {
+    "lottie-doctor": "dist/cli.js"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "build:demo": "pnpm build && rm -rf docs/lib && mkdir -p docs/lib && cp dist/*.js dist/*.js.map docs/lib/",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": [
+    "lottie",
+    "dotlottie",
+    "animation",
+    "optimizer",
+    "unicode",
+    "nfc",
+    "normalization",
+    "encoding",
+    "cli",
+    "linter"
+  ],
+  "license": "MIT",
+  "author": "STkangyh",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/STkangyh/lottie-doctor.git"
+  },
+  "homepage": "https://stkangyh.github.io/lottie-doctor/",
+  "bugs": "https://github.com/STkangyh/lottie-doctor/issues",
+  "devDependencies": {
+    "@types/node": "^22",
+    "typescript": "^5",
+    "vitest": "^3"
+  }
+}
