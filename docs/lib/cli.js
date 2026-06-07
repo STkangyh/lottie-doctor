@@ -3,7 +3,14 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { parseArgs } from "node:util";
 import { analyze } from "./analyze.js";
+import { analyzeDotLottie, fixDotLottie } from "./dotlottie.js";
 import { fix } from "./fix.js";
+const isLottieFile = (f) => f.toLowerCase().endsWith(".lottie");
+function analyzeFile(f) {
+    return isLottieFile(f)
+        ? analyzeDotLottie(readFileSync(f))
+        : analyze(readFileSync(f, "utf8"));
+}
 const useColor = process.stdout.isTTY && !process.env.NO_COLOR;
 const paint = (code) => (s) => useColor ? `\x1b[${code}m${s}\x1b[0m` : s;
 const c = {
@@ -20,14 +27,15 @@ function fmtBytes(n) {
         return `${(n / 1024).toFixed(1)} KB`;
     return `${n} B`;
 }
-const HELP = `lottie-doctor — diagnose and repair broken Lottie files
+const HELP = `lottie-doctor — diagnose and repair broken Lottie files (.json and .lottie)
 
 Usage:
   lottie-doctor check <files...> [--max-size <KB>] [--json]
   lottie-doctor fix <file> [-o <out>] [--write] [--precision <n>] [--strip-meta]
 
 check   Report encoding/size problems. Exits 1 if any file fails (great for CI).
-fix     Repair a file. Normalizes Unicode (NFC) by default; size flags are opt-in.
+fix     Repair a file. Fixes mojibake + NFC by default; size flags are opt-in.
+        Works on raw .json and dotLottie .lottie (ZIP) archives.
 
 Options:
   -o, --output <path>   Write fixed output here (default: <name>.fixed.json)
@@ -74,7 +82,7 @@ function cmdCheck(files, opts) {
         console.error(c.red("error: no files given to check"));
         return 2;
     }
-    const reports = files.map((f) => ({ file: f, report: analyze(readFileSync(f, "utf8")) }));
+    const reports = files.map((f) => ({ file: f, report: analyzeFile(f) }));
     if (opts.json) {
         console.log(JSON.stringify(reports, null, 2));
         return reports.some((r) => r.report.encoding.mojibake > 0 || r.report.encoding.nonNfc > 0)
@@ -97,15 +105,24 @@ function cmdFix(file, opts) {
         console.error(c.red("error: fix needs a file"));
         return 2;
     }
-    const raw = readFileSync(file, "utf8");
-    const { data, report } = fix(raw, {
-        precision: opts.precision,
-        stripMeta: opts.stripMeta,
-    });
-    const out = opts.write
-        ? file
-        : (opts.output ?? file.replace(/\.json$/i, "") + ".fixed.json");
-    writeFileSync(out, JSON.stringify(data));
+    const fixOpts = { precision: opts.precision, stripMeta: opts.stripMeta };
+    let report;
+    let serialized;
+    let defaultOut;
+    if (isLottieFile(file)) {
+        const result = fixDotLottie(readFileSync(file), fixOpts);
+        report = result.report;
+        serialized = result.data;
+        defaultOut = file.replace(/\.lottie$/i, "") + ".fixed.lottie";
+    }
+    else {
+        const result = fix(readFileSync(file, "utf8"), fixOpts);
+        report = result.report;
+        serialized = JSON.stringify(result.data);
+        defaultOut = file.replace(/\.json$/i, "") + ".fixed.json";
+    }
+    const out = opts.write ? file : (opts.output ?? defaultOut);
+    writeFileSync(out, serialized);
     const delta = report.sizeBefore - report.sizeAfter;
     const pct = report.sizeBefore > 0 ? ((delta / report.sizeBefore) * 100).toFixed(1) : "0.0";
     console.log(`${c.green("✔")} ${basename(file)} → ${c.bold(basename(out))}`);

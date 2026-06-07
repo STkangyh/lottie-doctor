@@ -1,5 +1,12 @@
+import { strFromU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { analyze, fix } from "../src/index.js";
+import {
+  analyze,
+  analyzeDotLottie,
+  fix,
+  fixDotLottie,
+  isDotLottie,
+} from "../src/index.js";
 
 /** "온보딩 화면" stored in decomposed (NFD) form. */
 const NFD = "온보딩 화면".normalize("NFC").normalize("NFD");
@@ -138,5 +145,46 @@ describe("fix", () => {
   it("reports size before and after", () => {
     const { report } = fix(sampleLottie(), { precision: 3 });
     expect(report.sizeAfter).toBeLessThanOrEqual(report.sizeBefore);
+  });
+});
+
+describe("dotLottie (.lottie)", () => {
+  function buildDotLottie() {
+    const anim = sampleLottie() as Record<string, unknown>;
+    anim.nm = MOJIBAKE; // corrupt the animation's text
+    return zipSync({
+      "manifest.json": new TextEncoder().encode(
+        JSON.stringify({ animations: [{ id: "main" }] }),
+      ),
+      "animations/main.json": new TextEncoder().encode(JSON.stringify(anim)),
+      "images/img_0.png": new Uint8Array([0x89, 0x50, 0x4e, 0x47]), // fake PNG
+    });
+  }
+
+  it("recognizes the ZIP signature", () => {
+    expect(isDotLottie(buildDotLottie())).toBe(true);
+    expect(isDotLottie(new TextEncoder().encode("{not a zip}"))).toBe(false);
+  });
+
+  it("analyzes animations inside the archive", () => {
+    const r = analyzeDotLottie(buildDotLottie());
+    expect(r.encoding.mojibake).toBeGreaterThan(0);
+  });
+
+  it("repairs animations and repacks a valid archive", () => {
+    const { data, report } = fixDotLottie(buildDotLottie());
+    expect(report.encoding.fixed).toBeGreaterThan(0);
+    expect(isDotLottie(data)).toBe(true);
+
+    const files = unzipSync(data);
+    const anim = JSON.parse(strFromU8(files["animations/main.json"]!));
+    expect(anim.nm).toBe("손 팔"); // repaired
+  });
+
+  it("preserves non-animation entries byte-for-byte", () => {
+    const before = unzipSync(buildDotLottie());
+    const after = unzipSync(fixDotLottie(buildDotLottie()).data);
+    expect(after["images/img_0.png"]).toEqual(before["images/img_0.png"]);
+    expect(after["manifest.json"]).toEqual(before["manifest.json"]);
   });
 });

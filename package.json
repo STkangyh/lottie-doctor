@@ -1,6 +1,6 @@
 {
   "name": "lottie-doctor",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Diagnose and repair broken Lottie files. Fixes garbled CJK/Unicode text (NFD→NFC) that other optimizers ignore, plus size optimization. CLI + library + GitHub Action.",
   "type": "module",
   "bin": {
@@ -52,5 +52,8 @@
     "@types/node": "^22",
     "typescript": "^5",
     "vitest": "^3"
+  },
+  "dependencies": {
+    "fflate": "^0.8.3"
   }
 }

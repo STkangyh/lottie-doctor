@@ -106,14 +106,14 @@
 
       <div id="drop">
         <p style="color: var(--text); font-size: 1.05rem">
-          Drop a <code>.json</code> Lottie file here
+          Drop a <code>.json</code> or <code>.lottie</code> file here
         </p>
         <p>or</p>
         <p>
           <button class="btn" id="pick">Choose file</button>
           <button class="btn ghost" id="sample">Try a broken sample</button>
         </p>
-        <input type="file" id="file" accept=".json,application/json" hidden />
+        <input type="file" id="file" accept=".json,.lottie,application/json,application/zip" hidden />
       </div>
 
       <div class="results" id="results">
@@ -128,8 +128,11 @@
       </footer>
     </div>
 
+    <script type="importmap">
+      { "imports": { "fflate": "https://esm.sh/fflate@0.8.3" } }
+    </script>
     <script type="module">
-      import { analyze, fix } from "./lib/index.js";
+      import { analyze, fix, analyzeDotLottie, fixDotLottie } from "./lib/index.js";
 
       const $ = (id) => document.getElementById(id);
       const drop = $("drop");
@@ -145,13 +148,13 @@
         return `<div class="stat"><div class="n ${cls}">${n}</div><div class="l">${label}</div></div>`;
       }
 
-      function render(name, text) {
+      function render(name, payload, isLottie) {
         let report, fixed;
         try {
-          report = analyze(text);
-          fixed = fix(text);
+          report = isLottie ? analyzeDotLottie(payload) : analyze(payload);
+          fixed = isLottie ? fixDotLottie(payload, {}) : fix(payload, {});
         } catch (e) {
-          alert("Could not parse that file as JSON Lottie:\n" + e.message);
+          alert("Could not read that file as a Lottie:\n" + e.message);
           return;
         }
         const r = report;
@@ -182,10 +185,14 @@
           $("fixes").innerHTML = `<h2 class="ok">✔ No text corruption found</h2>`;
         }
 
-        const blob = new Blob([JSON.stringify(fixed.data)], { type: "application/json" });
+        const blob = isLottie
+          ? new Blob([fixed.data], { type: "application/zip" })
+          : new Blob([JSON.stringify(fixed.data)], { type: "application/json" });
         const url = URL.createObjectURL(blob);
+        const ext = isLottie ? ".fixed.lottie" : ".fixed.json";
+        const stem = name.replace(/\.(json|lottie)$/i, "");
         $("download").innerHTML =
-          `<a class="btn" download="${esc(name.replace(/\.json$/i, ""))}.fixed.json" href="${url}">` +
+          `<a class="btn" download="${esc(stem)}${ext}" href="${url}">` +
           `Download fixed file (${fmtBytes(fr.sizeBefore)} → ${fmtBytes(fr.sizeAfter)}, -${pct}%)</a>`;
 
         results.style.display = "block";
@@ -196,9 +203,16 @@
       }
 
       function readFile(f) {
+        const isLottie = /\.lottie$/i.test(f.name);
         const reader = new FileReader();
-        reader.onload = () => render(f.name, reader.result);
-        reader.readAsText(f);
+        reader.onload = () =>
+          render(
+            f.name,
+            isLottie ? new Uint8Array(reader.result) : reader.result,
+            isLottie,
+          );
+        if (isLottie) reader.readAsArrayBuffer(f);
+        else reader.readAsText(f);
       }
 
       // --- wiring ---
@@ -232,7 +246,7 @@
             { ty: 4, nm: mojibake("팔"), ks: { p: { a: 0, k: [50.111111, 49.999999] } } },
           ],
         };
-        render("broken-sample.json", JSON.stringify(sample));
+        render("broken-sample.json", JSON.stringify(sample), false);
       };
     </script>
   </body>

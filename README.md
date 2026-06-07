@@ -53,6 +53,7 @@ cleanly, so legitimate accented text like `café` is never touched.
 | --- | :---: | :---: |
 | Repair double-encoded text (mojibake) | ✅ | ❌ |
 | Repair decomposed Unicode (NFD → NFC) | ✅ | ❌ |
+| Works on `.lottie` (dotLottie ZIP) archives | ✅ | partial |
 | Detect embedded raster images | ✅ | partial |
 | Round float precision | ✅ (opt-in) | ✅ |
 | Strip editor-only metadata | ✅ (opt-in) | ✅ |
@@ -64,12 +65,19 @@ cleanly, so legitimate accented text like `café` is never touched.
 # Diagnose (exits 1 if anything is wrong — drop it straight into CI)
 lottie-doctor check src/assets/*.json --max-size 500
 
-# Repair: NFC normalization only (safe, lossless) → animation.fixed.json
+# Repair text (mojibake + NFC, safe & lossless) → animation.fixed.json
 lottie-doctor fix animation.json
 
 # Repair + shrink, overwriting in place
 lottie-doctor fix animation.json --write --precision 3 --strip-meta
+
+# Works on dotLottie ZIP archives too → animation.fixed.lottie
+lottie-doctor fix animation.lottie
 ```
+
+Both commands accept raw `.json` and `.lottie` (dotLottie ZIP) files. For
+`.lottie`, every packed animation is repaired and the archive is repacked with
+all other entries (manifest, images, themes) preserved byte-for-byte.
 
 ### `check` output
 
@@ -92,16 +100,28 @@ if (report.encoding.nonNfc > 0) {
 }
 ```
 
-`fix()` never mutates your input and is idempotent. NFC normalization is on by
-default; `precision` and `stripMeta` are opt-in.
+`fix()` never mutates your input and is idempotent. Text repair (mojibake + NFC)
+is on by default; `precision` and `stripMeta` are opt-in.
+
+For dotLottie archives, use the byte-oriented variants:
+
+```ts
+import { analyzeDotLottie, fixDotLottie } from "lottie-doctor";
+
+const bytes = new Uint8Array(await file.arrayBuffer());
+const { data } = fixDotLottie(bytes); // returns repacked .lottie bytes
+```
+
+The library is isomorphic — it runs in Node and the browser (the demo above is
+the same code, no server).
 
 ## Roadmap
 
-- [ ] GitHub Action (`lottie-doctor/check@v1`) for CI
-- [ ] `.lottie` (dotLottie ZIP) support
+- [x] GitHub Action (`lottie-doctor/check@v1`) for CI
+- [x] `.lottie` (dotLottie ZIP) support
+- [x] Web playground with before/after preview
+- [ ] Embedded-image externalization & re-compression (the big size win)
 - [ ] Widen mojibake detection to Latin-1 accents (no C1 signature)
-- [ ] Embedded-image externalization & re-compression
-- [ ] Web playground with before/after preview
 
 ## License
 
